@@ -1,0 +1,8 @@
+# Start with:  docker compose up
+# Then open:   http://localhost:3000  (in Chrome)
+services:
+  web:
+    build: .
+    ports:
+      - "3000:80"
+    restart: unless-stopped

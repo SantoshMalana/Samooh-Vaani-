@@ -1,0 +1,10 @@
+{
+  "name": "samooh-vaani",
+  "version": "1.0.0",
+  "description": "Voice-first meeting ledger for women's self-help groups",
+  "private": true,
+  "scripts": {
+    "test": "node tests/parser.test.js && node tests/ledger.test.js && node tests/engine.test.js"
+  },
+  "license": "MIT"
+}
