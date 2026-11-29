@@ -1,5 +1,6 @@
 .git
-tests
-docs
 node_modules
+dist
+.env
+tests
 README.md

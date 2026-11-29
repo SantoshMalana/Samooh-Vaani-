@@ -1,6 +1,7 @@
-// Run with: node tests/ledger.test.js
-const assert = require('assert');
-const L = require('../js/ledger.js');
+// @ts-nocheck
+// Run with: npx tsx tests/ledger.test.ts
+import assert from 'node:assert';
+import * as L from '../core/ledger';
 let n = 0;
 const check = (name, fn) => { fn(); n++; };
 const sunita = { id: 'sunita', openingLoan: 5000 };

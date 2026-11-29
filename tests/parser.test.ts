@@ -1,6 +1,7 @@
-// Run with: node tests/parser.test.js
-const assert = require('assert');
-const P = require('../js/parser.js');
+// @ts-nocheck
+// Run with: npx tsx tests/parser.test.ts
+import assert from 'node:assert';
+import * as P from '../core/parser';
 
 const roster = P.prepareRoster([
   { id: 'sunita', aliases: ['sunita', 'सुनीता'] },

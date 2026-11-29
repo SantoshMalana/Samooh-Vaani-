@@ -1,8 +1,23 @@
-# Start with:  docker compose up
+# Start with:  docker compose up --build
 # Then open:   http://localhost:3000  (in Chrome)
+#
+# The app starts with no keys at all. To switch on the AI features, copy
+# .env.example to .env and fill in the keys; Docker Compose reads .env by itself.
 services:
   web:
     build: .
     ports:
-      - "3000:80"
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
+      - ELEVENLABS_VOICE_ID=${ELEVENLABS_VOICE_ID:-}
+      - ELEVENLABS_STT_MODEL=${ELEVENLABS_STT_MODEL:-}
+      - ELEVENLABS_TTS_MODEL=${ELEVENLABS_TTS_MODEL:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_PROVIDER=${LLM_PROVIDER:-}
     restart: unless-stopped

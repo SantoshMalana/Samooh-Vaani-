@@ -1,8 +1,9 @@
-// Run with: node tests/engine.test.js
+// @ts-nocheck
+// Run with: npx tsx tests/engine.test.ts
 // Full meetings driven by scripted transcripts. No browser, no microphone.
-const assert = require('assert');
-const { Meeting } = require('../js/engine.js');
-const L = require('../js/ledger.js');
+import assert from 'node:assert';
+import { Meeting } from '../core/engine';
+import * as L from '../core/ledger';
 
 // A script item is a string (what was heard), an array (several alternatives),
 // null (silence), or a function (run a side effect, then take the next item).

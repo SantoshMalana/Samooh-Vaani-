@@ -4,17 +4,27 @@ A voice-first meeting ledger for women's self-help groups (SHGs) in India. The l
 
 Built for the Scaler × Wispr Flow hackathon "India Runs on Voice". Theme: Livelihoods and small business.
 
-**Core rule: the app never saves an amount the member has not heard and confirmed.**
+**Core rule: the app never saves an amount the member has not heard and confirmed.** The AI may propose what was said. It can never save anything.
 
 ## Run it
 
 ```bash
-docker compose up
+docker compose up --build
 ```
 
-Then open **http://localhost:3000** in Chrome. No secret keys or environment variables are needed.
+Then open **http://localhost:3000** in Chrome. No keys or environment variables are needed: with none set, the app runs in its built-in mode.
 
-Without Docker, any static file server works, for example `python3 -m http.server 3000` in this folder.
+### Switching on the AI features (optional)
+
+Copy `.env.example` to `.env`, fill in the keys you have, and start again. Each key switches on one feature, and the bar at the top of the app shows which are active.
+
+| Feature | Without a key | With a key |
+| --- | --- | --- |
+| Hearing (speech to text) | Chrome's built-in recogniser | ElevenLabs Scribe, set to Hindi |
+| Speaking (text to speech) | The device's Hindi voice | An ElevenLabs voice |
+| Understanding | Rule-based Hindi parser | The same rules first, then a language model with tool calling for sentences the rules cannot handle |
+
+Keys: `ELEVENLABS_API_KEY` for speech, and either `ANTHROPIC_API_KEY` or `LLM_API_KEY` (with `LLM_BASE_URL` for any OpenAI-compatible service) for understanding.
 
 ## Try one meeting
 
@@ -29,29 +39,41 @@ Tap the microphone and speak in Hindi. Roman spellings are shown here; the app a
 | Nothing paid | "Kuch nahi" | Records her as present with no payment |
 | Absent | "Nahi aayi" | Marks her absent |
 | Balance | "Sunita ka loan kitna baaki hai?" | Answers, then repeats the question it was on |
-| Cash check | Say the counted cash, for example "do hazaar ek sau" | "Hisaab mil gaya", or the shortage or surplus |
+| Repeat | "Dobara" | Says the last line again |
+| Cash check | The counted cash, for example "do hazaar ek sau" | "Hisaab mil gaya", or the shortage or surplus |
 | Fix an entry | "Sunita ki entry badlo" | Reopens her entry, then recalculates the cash check |
 | Finish | "Meeting khatam karo" | Shows the locked summary |
 
-Other fields: "naya loan do hazaar" (new loan) and "jurmana das" (fine).
+With a language-model key set, free-form sentences work too, for example "Sunita ne aaj sau rupaye jama kiye aur paanch sau chukaye". The app shows an "AI ने समझा" tag on those, and still reads the entry back for a spoken yes.
 
 ### No microphone, or no network?
 
-Open **"Type to test"** at the bottom of the page. Anything typed there is treated exactly like speech, so the whole meeting can be run from the keyboard. The touch controls (field buttons and a number keypad) also appear by themselves after two failed voice tries, or when the network drops.
+Open **"Type to test"** at the bottom of the page. Anything typed there is treated exactly like speech. The touch controls (field buttons and a number keypad) also appear by themselves after two failed voice tries, or when the microphone or network is unavailable.
 
 ## How it works
 
-Seven small files, no build step and no dependencies.
+```
+web/ (React + TypeScript)            server/ (Node.js + TypeScript, Express)
+  App.tsx        screens               index.ts       routes, static files, rate limit
+  meeting.ts     hook, storage         elevenlabs.ts  speech to text, text to speech
+  voice/voice.ts turn-taking           llm.ts         Anthropic or OpenAI-compatible tool calling
+  voice/cloud.ts AI speech, recorder   understand.ts  prompt, tools, checked result
+  voice/browser.ts built-in speech
+                         core/ (shared TypeScript, no browser or network)
+                           parser.ts        Hindi rules: numbers, fields, intents
+                           ledger.ts        balances, cash check, limits
+                           engine.ts        the meeting state machine
+                           understanding.ts tool definitions and tool-call checks
+                           phrases.ts       every Hindi line the app speaks
+```
 
-| File | Job |
-| --- | --- |
-| `js/parser.js` | Turns a transcript into an intent, money fields and amounts. Handles Hindi number words, accent variants, Devanagari and digits |
-| `js/ledger.js` | Balances, expected cash, limits and the correction log |
-| `js/phrases.js` | Every Hindi line the app speaks, in one place |
-| `js/engine.js` | The meeting state machine. It never touches the microphone or screen directly |
-| `js/store.js` | Saves the record in the browser and exports it as a file |
-| `js/speech.js` | Browser speech recognition and voice output, one turn at a time |
-| `js/ui.js` | Screen, microphone button, touch controls and summary |
+One spoken turn:
+
+1. **Hear.** The browser records one utterance and detects the end of speech by itself. With a key the clip goes to ElevenLabs; without one Chrome's recogniser is used.
+2. **Understand.** The rule parser runs first, in the browser, with no delay. Only if it cannot make sense of the sentence is the language model asked. The model must call exactly one tool, such as `record_amounts` or `mark_absent`.
+3. **Check.** Every value in the tool call is validated: whole rupees, within limits, known members only. Then the ledger rules apply, for example a repayment cannot exceed the loan.
+4. **Read back.** The app speaks the entry and the new balance, with amounts as Hindi number words.
+5. **Confirm.** Only a spoken yes saves it. A correction replaces a value and is logged.
 
 Safety rules built into the engine:
 
@@ -61,27 +83,39 @@ Safety rules built into the engine:
 - The meeting cannot close until the cash matches, an entry is corrected, or a reason is spoken, read back and confirmed. An explained shortage is still recorded as a shortage.
 - If the page is refreshed during a readback, the entry is read back again and needs a fresh yes.
 - If two recognition results disagree on an amount, the app asks again instead of choosing one.
+- If any AI service fails mid-meeting, that turn falls back to the built-in mode.
 
-## Run the tests
+## Develop and test
 
 ```bash
-node tests/parser.test.js
-node tests/ledger.test.js
-node tests/engine.test.js
+npm install
+npm test          # 129 checks: parser, ledger, scripted meetings, AI tool-call checks
+npm run typecheck
+npm run dev:server   # API on port 3000
+npm run dev:web      # web app on port 5173, with /api passed to the server
 ```
 
-Or `npm test`. The tests need only Node and no packages. The engine tests run complete meetings from scripted transcripts, including corrections, absences, a balance question mid-turn, keypad fallback, a cash shortage, reopening an entry, a refresh during readback and a failed save.
+The tests need no keys and no network. The engine tests run complete meetings from scripted transcripts, including corrections, absences, a balance question mid-turn, keypad fallback, a cash shortage, reopening an entry, a refresh during readback, a failed save, and a language model that proposes invalid amounts.
+
+## Third-party services and their risks
+
+| Service | Used for | If it is unavailable |
+| --- | --- | --- |
+| ElevenLabs | Hindi speech to text and voice output | Falls back to the browser's speech; costs credits per use |
+| A language model (Anthropic or OpenAI-compatible) | Understanding free-form sentences | Falls back to the rule parser |
+| Chrome speech service | Recognition in built-in mode | Touch controls and the typed box still work |
+
+A public deployment with keys set is protected only by a simple per-address rate limit. Use keys with a spending cap.
 
 ## Limits
 
-- **Speech needs a network.** Chrome sends audio to its speech service for recognition. Records are saved on the device, but voice capture does not work offline. The touch controls cover that case.
-- **Hindi only** in this version. The parser accepts common Bihar and Uttar Pradesh pronunciations, but it has not been field-tested with Magahi or Bhojpuri speakers.
-- **A Hindi voice must be installed** for spoken readback. Without one the app switches to a labelled demo mode that shows lines as text; that mode is not valid for a real meeting.
-- **The app cannot tell who is speaking.** The procedure is that the leader calls a name, holds the phone near that member, and she answers herself.
+- **Speech needs a network** in both modes. Records are saved on the device, but voice capture does not work offline.
+- **Hindi only** in this version. It has not been field-tested with Magahi or Bhojpuri speakers.
+- **The app cannot tell who is speaking.** The leader calls a name, holds the phone near that member, and she answers herself.
 - **Private mode is not truly private.** It lowers the volume and hides the balance on screen; real privacy needs an earphone.
-- **Records live in one browser.** `localhost` and a hosted link keep separate records, and clearing browser data removes them. Use "Download the full record" after each meeting.
+- **Records live in one browser.** Clearing browser data removes them. Use "Download the full record" after each meeting.
 - **No LokOS integration.** The bookkeeper copies the summary and still enters it into LokOS.
-- **Demo scope:** one group of five members and one meeting. Rosters of 10 to 20 members and a history of meetings are the next step.
+- **Demo scope:** one group of five members and one meeting.
 
 ## Licence
 
