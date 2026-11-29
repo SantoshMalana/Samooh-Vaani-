@@ -186,6 +186,41 @@ check('more yes words', () => {
 });
 check('zero', () => assert.deepStrictEqual(parse('bachat zero').fields, { savings: 0 }));
 
+// What Whisper actually wrote for clearly spoken Hindi (measured on Groq).
+entry('बचट 100 रुपे, किस्त 500 रुपे', { savings: 100, repayment: 500 });
+entry('आपकी बचचत 100 रुपिये', { savings: 100 });
+entry('बचत सो, किस्त पांच सो।', { savings: 100, repayment: 500 });
+entry('जुरमाना 50', { fine: 50 });
+entry('जुर्माना पचास', { fine: 50 });
+
+// A yes must be unmistakable: yes words, names and fillers only.
+intent('haa hee', 'unknown');          // Whisper hearing a fake microphone's noise
+intent('पीड़ पीड़', 'unknown');         // ... a beep
+intent('सब्सक्राइब देखेंगे', 'unknown'); // ... white noise
+intent('हाँ ठीक है दीदी', 'yes');
+intent('haan didi, aapne sahi bola', 'yes');
+intent('bilkul theek bola aapne', 'yes');
+intent('हाँ सुनीता जी', 'yes');
+intent('हां जी', 'yes');
+intent('हाँ।', 'yes');
+intent('ok', 'yes');
+intent('haan sau rupaye ka kya', 'amount'); // money in it: not a bare yes
+// Natural confirmations a reviewer found rejected by the first strict version.
+['अच्छा ठीक है', 'achha theek hai', 'चलो ठीक है', 'हाँ जी, सही लिखा है।', 'हाँ सही बताया', 'हाँ सही सुना', 'हाँ, लिख दीजिए',
+  'हाँ सही है, सेव कर दो', 'yeh sahi hai', 'thik h', 'sahi he', 'हम्म हाँ', 'हाँ, बढ़िया', 'हाँ सही है मैडम', 'हाँ, सही है। धन्यवाद।',
+  'हाँ बहनजी', 'हाँ भैया', 'हाँ, बराबर है', 'हाँ सही है, लिख लीजिए', 'haan darj karo',
+].forEach((t) => intent(t, 'yes'));
+intent('हाँ ही', 'unknown'); // "ही" stays out of the fillers: "haa hee" was noise
+check('clear: every word known, no amount', () => {
+  assert.strictEqual(parse('haan, khatam karo').clear, true);
+  assert.strictEqual(parse('ruko, band karne se pehle Sunita ka dekh lo').clear, false);
+  assert.strictEqual(parse('bachat sau').clear, false);
+});
+check('"mat" is a no word', () => {
+  assert.strictEqual(parse('khatam mat karo').words.has('nahi'), true);
+  assert.strictEqual(parse('badlo mat').intent, 'no');
+});
+
 // Spoken Hindi for readback.
 const words = { 0: 'शून्य', 10: 'दस', 100: 'एक सौ', 500: 'पाँच सौ', 1500: 'एक हज़ार पाँच सौ',
   1750: 'एक हज़ार सात सौ पचास', 4500: 'चार हज़ार पाँच सौ', 4700: 'चार हज़ार सात सौ',

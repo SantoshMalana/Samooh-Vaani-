@@ -84,12 +84,14 @@ export interface View {
   line: string;
   heard: { text: string; source?: 'rules' | 'ai' } | null;
   features: Features;
-  providers: { speech: string; understand: string };
+  providers: { stt: string; tts: string; understand: string };
   aiEnabled: boolean;
   stt: 'ai' | 'browser' | 'none';
   tts: 'ai' | 'browser' | 'text';
   understandOn: boolean;
   storageOk: boolean;
+  queued: string[];
+  dropped: string | null;
 }
 
 interface Session {
@@ -156,15 +158,15 @@ export function useMeeting() {
       });
     };
     const stop = () => { if (ui.running) engine.pause(); };
-    // Send text to the turn in progress. If the app is still speaking, wait for
-    // the turn to open; if nothing is running, start the meeting first.
+    // Send text to the turn in progress. If the app is still speaking, the
+    // answer waits for the turn right after this line, and only that turn (see
+    // Voice.submitManual); if nothing is running, the meeting is started or resumed first.
     const sendText = (raw: string) => {
       const text = String(raw || '').trim();
       if (!text) return;
-      if (voice.submitManual(text)) return;
       if (!ui.running) go();
-      let tries = 0;
-      const timer = setInterval(() => { tries += 1; if (voice.submitManual(text) || tries > 100) clearInterval(timer); }, 150);
+      if (!ui.running) return; // a closed or halted meeting takes no answers
+      voice.submitManual(text);
     };
     // Handy when testing from the browser console: samoohVaani.sendText('haan')
     (window as any).samoohVaani = { engine, voice, sendText };
@@ -201,6 +203,8 @@ export function useMeeting() {
     tts: voice.ttsMode(),
     understandOn: voice.understandOn(),
     storageOk: store.available(),
+    queued: voice.queued(),
+    dropped: voice.dropped,
   };
   return { view, actions, L };
 }

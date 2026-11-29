@@ -116,8 +116,12 @@ class Meeting {
   async say(phrase: Phrase, options?: SpeakOptions) { await this.io.speak(phrase, options || {}); this.check(); }
   async listen(context: string): Promise<ListenResult> { const r = await this.io.listen(context); this.check(); return r; }
   problemPhrase(): Phrase {
-    return ({ notHeard: T.notHeard(), again: T.again(), tooBig: T.tooBig(), cashFirst: T.cashFirst() } as Record<string, Phrase>)[this.problem] || T.notHeard();
+    return ({ notHeard: T.notHeard(), again: T.again(), tooBig: T.tooBig(), cashFirst: T.cashFirst(), yesOrNo: T.yesOrNo() } as Record<string, Phrase>)[this.problem] || T.notHeard();
   }
+  // A yes that saves or locks something must come from the rules: a clear
+  // "haan", "sahi hai", "theek hai". The language model may read a sentence as
+  // a yes, but that reading is only a guess, and a guess never saves.
+  isYes(p: ParseResult) { return p.intent === 'yes' && p.source !== 'ai'; }
 
   // Choose the best alternative. If two complete alternatives give different
   // money, do not pick one: ask again. If the rules cannot make sense of the
@@ -378,7 +382,14 @@ class Meeting {
       const readback = T.readback(m, s.draft!, L.loanAfter(m, s.draft));
       const p = await this.hear(lead ? T.join(lead, readback) : readback, 'confirm');
       lead = null;
-      if (p.intent === 'yes') { this.ok(); await this.commit(m); return; }
+      if (this.isYes(p)) { this.ok(); await this.commit(m); return; }
+      // A guessed yes, or words nobody could make sense of: the voice was heard,
+      // so ask for a plain "haan" or "nahi" rather than "I could not hear you".
+      // Both count as a failure, so the touch buttons open after two.
+      if (p.intent === 'yes' || p.intent === 'unknown') {
+        if (p.intent === 'yes') this.fail(); // "unknown" was already counted by hear()
+        this.problem = 'yesOrNo'; lead = this.problemPhrase(); continue;
+      }
       let change = p;
       if (p.intent === 'no') {
         this.ok();
@@ -389,7 +400,7 @@ class Meeting {
       // "Haan, bachat sau, kisht paanch sau": a yes that restates the same
       // amounts is a yes.
       const w = change.words || new Set<string>();
-      const affirmed = (w.has('haan') || w.has('sahi') || w.has('theek')) && !w.has('nahi') && !w.has('galat');
+      const affirmed = change.source !== 'ai' && (w.has('haan') || w.has('sahi') || w.has('theek')) && !w.has('nahi') && !w.has('galat');
       if (done === 'same' && affirmed) { await this.commit(m); return; }
       if (!done) lead = this.problemPhrase();
     }
@@ -475,22 +486,38 @@ class Meeting {
     // A command or a bare yes/no is not a reason. The meeting stays open.
     const reason = p.text.trim();
     if (!reason || ['end', 'start', 'yes', 'no'].includes(p.intent)) { this.fail(); return; }
-    this.ok();
+    // ok() waits for the yes: resetting the count here would let an unclear
+    // confirmation repeat forever without the touch buttons ever opening.
     const yn = await this.hear(T.reasonConfirm(reason), 'yesno');
-    if (yn.intent === 'yes') {
+    if (this.isYes(yn)) {
       this.ok();
       cash.reason = reason;
       s.stage = 'closing';
       this.mustSave();
       await this.say(T.reasonSaved());
+    } else if (yn.intent === 'yes') {
+      this.fail(); // a yes guessed by the model
     }
   }
 
+  // Closing locks the record for good, so it is asked once more and needs a
+  // clear spoken yes, like every other step that writes something final.
   async stageClosing() {
     const s = this.s;
     const p = await this.hear(T.closing(), 'end');
     if (p.intent === 'reopen') return this.reopen(p);
     if (p.intent === 'end') {
+      this.ok();
+      const yn = await this.hear(T.endConfirm(), 'yesno');
+      if (yn.intent === 'reopen') return this.reopen(yn);
+      // "Haan, khatam karo" ends too, but only as a clear sentence: every word
+      // known, no "nahi" or "mat". "Ruko, band karne se pehle..." does not.
+      const w = yn.words || new Set<string>();
+      const again = yn.intent === 'end' && yn.source !== 'ai' && yn.clear === true && !w.has('nahi') && !w.has('galat');
+      if (!this.isYes(yn) && !again) {
+        if (yn.intent === 'yes') this.fail(); // a yes guessed by the model
+        return; // anything else keeps the meeting open
+      }
       this.ok();
       s.status = 'summary';
       s.closedAt = this.iso();

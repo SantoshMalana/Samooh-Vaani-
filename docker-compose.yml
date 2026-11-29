@@ -10,6 +10,9 @@ services:
       - "3000:3000"
     environment:
       - PORT=3000
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_STT_MODEL=${GROQ_STT_MODEL:-}
+      - STT_PROVIDER=${STT_PROVIDER:-}
       - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
       - ELEVENLABS_VOICE_ID=${ELEVENLABS_VOICE_ID:-}
       - ELEVENLABS_STT_MODEL=${ELEVENLABS_STT_MODEL:-}
@@ -20,4 +23,5 @@ services:
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_MODEL=${LLM_MODEL:-}
       - LLM_PROVIDER=${LLM_PROVIDER:-}
+      - LLM_REASONING_EFFORT=${LLM_REASONING_EFFORT:-}
     restart: unless-stopped

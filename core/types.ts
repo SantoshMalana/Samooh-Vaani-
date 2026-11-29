@@ -27,6 +27,8 @@ export interface ParseResult {
   pureAmount: boolean;
   badAmount: boolean;
   words: Set<string>;
+  /** Rules only: every word was recognised (no unknown words, no amounts). A final step needs this. */
+  clear?: boolean;
   source?: 'rules' | 'ai';
   error?: string;
 }

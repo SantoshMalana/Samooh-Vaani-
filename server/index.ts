@@ -9,7 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config, features } from './config';
 import { KeyNotSet, Upstream } from './errors';
-import { transcribe, synthesize } from './elevenlabs';
+import { transcribe } from './stt';
+import { synthesize } from './elevenlabs';
 import { understand, UnderstandRequest } from './understand';
 
 const app = express();
@@ -40,7 +41,8 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     features: features(),
     providers: {
-      speech: config.eleven.key ? 'elevenlabs' : 'browser',
+      stt: config.stt[0] || 'browser',
+      tts: config.eleven.keys.size ? 'elevenlabs' : 'browser',
       understand: config.llm.provider ? config.llm.provider + ':' + config.llm.model : 'rules',
     },
   });
@@ -50,8 +52,7 @@ app.post('/api/stt', limit(60), express.raw({ type: () => true, limit: '6mb' }),
   try {
     const audio = req.body as Buffer;
     if (!Buffer.isBuffer(audio) || audio.length < 200) { res.status(400).json({ error: 'no audio' }); return; }
-    const text = await transcribe(audio, String(req.headers['content-type'] || 'audio/webm'));
-    res.json({ text });
+    res.json(await transcribe(audio, String(req.headers['content-type'] || 'audio/webm')));
   } catch (e) { fail(res, e); }
 });
 
@@ -85,7 +86,9 @@ app.use((_req, res) => { res.status(404).json({ error: 'not found' }); });
 app.listen(config.port, '0.0.0.0', () => {
   const f = features();
   console.log('Samooh Vaani on http://localhost:' + config.port);
-  console.log('  speech to text : ' + (f.stt ? 'ElevenLabs ' + config.eleven.sttModel : 'browser (ELEVENLABS_API_KEY not set)'));
-  console.log('  text to speech : ' + (f.tts ? 'ElevenLabs ' + config.eleven.ttsModel : 'browser (ELEVENLABS_API_KEY not set)'));
-  console.log('  understanding  : ' + (f.understand ? config.llm.provider + ' ' + config.llm.model : 'rules only (no language-model key set)'));
+  const sttName = { groq: 'Groq ' + config.groq.sttModel, elevenlabs: 'ElevenLabs ' + config.eleven.sttModel };
+  const keys = (n: number) => ' (' + n + (n === 1 ? ' key)' : ' keys, used in turn)');
+  console.log('  speech to text : ' + (f.stt ? config.stt.map((p) => sttName[p]).join(', then ') + keys(config.stt[0] === 'groq' ? config.groq.keys.size : config.eleven.keys.size) : 'browser (GROQ_API_KEY / ELEVENLABS_API_KEY not set)'));
+  console.log('  text to speech : ' + (f.tts ? 'ElevenLabs ' + config.eleven.ttsModel + keys(config.eleven.keys.size) : 'browser (ELEVENLABS_API_KEY not set)'));
+  console.log('  understanding  : ' + (f.understand ? config.llm.provider + ' ' + config.llm.model + keys(config.llm.keys.size) : 'rules only (no language-model key set)'));
 });

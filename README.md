@@ -4,7 +4,7 @@ A voice-first meeting ledger for women's self-help groups (SHGs) in India. The l
 
 Built for the Scaler × Wispr Flow hackathon "India Runs on Voice". Theme: Livelihoods and small business.
 
-**Core rule: the app never saves an amount the member has not heard and confirmed.** The AI may propose what was said. It can never save anything.
+**Core rule: the app never saves an amount the member has not heard and confirmed.** The AI may propose what was said. It can never save anything: only a clear spoken yes, recognised by the rules, saves an entry, a cash reason or the closing of a meeting.
 
 ## Run it
 
@@ -20,11 +20,18 @@ Copy `.env.example` to `.env`, fill in the keys you have, and start again. Each 
 
 | Feature | Without a key | With a key |
 | --- | --- | --- |
-| Hearing (speech to text) | Chrome's built-in recogniser | ElevenLabs Scribe, set to Hindi |
-| Speaking (text to speech) | The device's Hindi voice | An ElevenLabs voice |
+| Hearing (speech to text) | Chrome's built-in recogniser | Whisper large v3 on Groq, set to Hindi; ElevenLabs Scribe as the second choice |
+| Speaking (text to speech) | The device's Hindi voice | An ElevenLabs voice (default: Matilda, a premade voice that free accounts may use; library voices need a paid plan) |
 | Understanding | Rule-based Hindi parser | The same rules first, then a language model with tool calling for sentences the rules cannot handle |
 
-Keys: `ELEVENLABS_API_KEY` for speech, and either `ANTHROPIC_API_KEY` or `LLM_API_KEY` (with `LLM_BASE_URL` for any OpenAI-compatible service) for understanding.
+Keys: `GROQ_API_KEY` for hearing, `ELEVENLABS_API_KEY` for speaking, and either `ANTHROPIC_API_KEY` or `LLM_API_KEY` (with `LLM_BASE_URL` for any OpenAI-compatible service, such as Groq) for understanding.
+
+Any key variable may hold several keys separated by commas. They are used in turn, and a key that is rejected or rate-limited is rested and the same request is retried with the next key. To test every key against its real service and run one spoken round trip:
+
+```bash
+npm install
+npm run check:keys
+```
 
 ## Try one meeting
 
@@ -42,23 +49,25 @@ Tap the microphone and speak in Hindi. Roman spellings are shown here; the app a
 | Repeat | "Dobara" | Says the last line again |
 | Cash check | The counted cash, for example "do hazaar ek sau" | "Hisaab mil gaya", or the shortage or surplus |
 | Fix an entry | "Sunita ki entry badlo" | Reopens her entry, then recalculates the cash check |
-| Finish | "Meeting khatam karo" | Shows the locked summary |
+| Finish | "Meeting khatam karo", then "Haan" | Asks once more, because a closed meeting cannot be changed, then shows the locked summary |
 
 With a language-model key set, free-form sentences work too, for example "Sunita ne aaj sau rupaye jama kiye aur paanch sau chukaye". The app shows an "AI ने समझा" tag on those, and still reads the entry back for a spoken yes.
 
 ### No microphone, or no network?
 
-Open **"Type to test"** at the bottom of the page. Anything typed there is treated exactly like speech. The touch controls (field buttons and a number keypad) also appear by themselves after two failed voice tries, or when the microphone or network is unavailable.
+Open **"Type to test"** at the bottom of the page. Anything typed there is treated exactly like speech. The touch controls (field buttons and a number keypad) also appear by themselves after two failed voice tries, or when the microphone or network is unavailable. An answer typed or tapped while the app is still speaking waits on screen and answers only the line that is playing, once that line has been heard in full. A second tap, or an answer given before a line begins, is never carried over to a later question (such as a readback nobody has heard yet); the screen shows it as not sent.
 
 ## How it works
 
 ```
 web/ (React + TypeScript)            server/ (Node.js + TypeScript, Express)
   App.tsx        screens               index.ts       routes, static files, rate limit
-  meeting.ts     hook, storage         elevenlabs.ts  speech to text, text to speech
-  voice/voice.ts turn-taking           llm.ts         Anthropic or OpenAI-compatible tool calling
-  voice/cloud.ts AI speech, recorder   understand.ts  prompt, tools, checked result
-  voice/browser.ts built-in speech
+  meeting.ts     hook, storage         stt.ts         speech to text: Groq Whisper, then Scribe
+                                       transcript.ts  drops words invented from noise
+  voice/voice.ts turn-taking           elevenlabs.ts  text to speech, Scribe
+  voice/cloud.ts AI speech, recorder   llm.ts         Anthropic or OpenAI-compatible tool calling
+  voice/browser.ts built-in speech     understand.ts  prompt, tools, checked result
+                                       keys.ts        several keys per service, used in turn
                          core/ (shared TypeScript, no browser or network)
                            parser.ts        Hindi rules: numbers, fields, intents
                            ledger.ts        balances, cash check, limits
@@ -69,11 +78,11 @@ web/ (React + TypeScript)            server/ (Node.js + TypeScript, Express)
 
 One spoken turn:
 
-1. **Hear.** The browser records one utterance and detects the end of speech by itself. With a key the clip goes to ElevenLabs; without one Chrome's recogniser is used.
+1. **Hear.** The browser records one utterance and detects the end of speech by itself. With a key the clip goes to Whisper on Groq (or ElevenLabs Scribe); without one Chrome's recogniser is used. Whisper invents words from silence and noise (measured: a hum came back as our own vocabulary prompt). So the prompt holds only field words, never हाँ, नहीं or a command, and the server drops segments Whisper rates as non-speech, echoes of the prompt and known invented phrases, keeping any real words around them.
 2. **Understand.** The rule parser runs first, in the browser, with no delay. Only if it cannot make sense of the sentence is the language model asked. The model must call exactly one tool, such as `record_amounts` or `mark_absent`.
 3. **Check.** Every value in the tool call is validated: whole rupees, within limits, known members only. Then the ledger rules apply, for example a repayment cannot exceed the loan.
 4. **Read back.** The app speaks the entry and the new balance, with amounts as Hindi number words.
-5. **Confirm.** Only a spoken yes saves it. A correction replaces a value and is logged.
+5. **Confirm.** Only a clear spoken yes saves it: yes words and nothing the rules do not recognise ("haa hee" heard from noise is not a yes). A yes guessed by the language model never saves; the app asks "haan ya nahi?" instead. A correction replaces a value and is logged.
 
 Safety rules built into the engine:
 
@@ -81,6 +90,7 @@ Safety rules built into the engine:
 - A correction replaces a value and never adds to it. Every change is logged with the old and new value.
 - A storage write must succeed before the app says an entry is recorded.
 - The meeting cannot close until the cash matches, an entry is corrected, or a reason is spoken, read back and confirmed. An explained shortage is still recorded as a shortage.
+- Closing locks the record, so it needs a spoken yes as well.
 - If the page is refreshed during a readback, the entry is read back again and needs a fresh yes.
 - If two recognition results disagree on an amount, the app asks again instead of choosing one.
 - If any AI service fails mid-meeting, that turn falls back to the built-in mode.
@@ -89,20 +99,22 @@ Safety rules built into the engine:
 
 ```bash
 npm install
-npm test          # 129 checks: parser, ledger, scripted meetings, AI tool-call checks
+npm test          # 224 checks: parser, ledger, scripted meetings, AI tool-call checks, transcript cleaning, typed-answer timing, key rotation
+npm run check:keys   # optional: tests the keys in .env against the real services
 npm run typecheck
 npm run dev:server   # API on port 3000
 npm run dev:web      # web app on port 5173, with /api passed to the server
 ```
 
-The tests need no keys and no network. The engine tests run complete meetings from scripted transcripts, including corrections, absences, a balance question mid-turn, keypad fallback, a cash shortage, reopening an entry, a refresh during readback, a failed save, and a language model that proposes invalid amounts.
+The tests need no keys and no network. The engine tests run complete meetings from scripted transcripts, including corrections, absences, a balance question mid-turn, keypad fallback, a cash shortage, reopening an entry, a refresh during readback, a failed save, a language model that proposes invalid amounts, noise heard as "haa hee", a language model that guesses "yes", and answers tapped too early or twice.
 
 ## Third-party services and their risks
 
 | Service | Used for | If it is unavailable |
 | --- | --- | --- |
-| ElevenLabs | Hindi speech to text and voice output | Falls back to the browser's speech; costs credits per use |
-| A language model (Anthropic or OpenAI-compatible) | Understanding free-form sentences | Falls back to the rule parser |
+| Groq (Whisper large v3) | Hindi speech to text | Falls back to ElevenLabs Scribe, then to the browser's recogniser; rate-limited per key |
+| ElevenLabs | Voice output, and the second choice for speech to text | Falls back to the device's voice; costs credits per use |
+| A language model (Groq, Anthropic or any OpenAI-compatible service) | Understanding free-form sentences | Falls back to the rule parser |
 | Chrome speech service | Recognition in built-in mode | Touch controls and the typed box still work |
 
 A public deployment with keys set is protected only by a simple per-address rate limit. Use keys with a spending cap.
@@ -111,6 +123,7 @@ A public deployment with keys set is protected only by a simple per-address rate
 
 - **Speech needs a network** in both modes. Records are saved on the device, but voice capture does not work offline.
 - **Hindi only** in this version. It has not been field-tested with Magahi or Bhojpuri speakers.
+- **Noise can still become words.** The filters catch the common inventions, not all of them. In a noisy room the app may read back a "reason" nobody gave; it is saved only after a clear yes, so the cost is one extra question.
 - **The app cannot tell who is speaking.** The leader calls a name, holds the phone near that member, and she answers herself.
 - **Private mode is not truly private.** It lowers the volume and hides the balance on screen; real privacy needs an earphone.
 - **Records live in one browser.** Clearing browser data removes them. Use "Download the full record" after each meeting.

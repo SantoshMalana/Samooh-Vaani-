@@ -113,6 +113,6 @@ export const CONTEXT_HELP: Record<string, string> = {
   field: 'The app asked what an amount was for. If the speaker names a field and repeats the amount, use record_amounts; otherwise call not_understood.',
   loanKind: 'The app asked whether an amount is a new loan or a repayment.',
   cash: 'All members are done. The leader should say the counted cash in the box, as one amount.',
-  yesno: 'The app read back a reason and asked "is this right?". Expect yes or no.',
+  yesno: 'The app asked a yes-or-no question: a reason read back, or whether to close the meeting. Expect yes or no.',
   end: 'The cash check is finished. The leader should ask to end the meeting.',
 };

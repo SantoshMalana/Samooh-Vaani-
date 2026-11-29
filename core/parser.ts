@@ -79,9 +79,10 @@ add('saadhe sadhe saarhe sarhe साढ़े', { t: 'mod', off: 0.5 });
 add('paune pone paun पौने', { t: 'mod', off: -0.25 });
 
 // ---- money fields ---------------------------------------------------------
-add('bachat bachhat bajat bacat saving savings jama बचत सेविंग सेविंग्स जमा', { t: 'field', f: 'savings' });
+// Includes the spellings Whisper actually writes for these words (बचट, बचचत, जुरमाना).
+add('bachat bachhat bajat bacat bachath bachet saving savings jama बचत बचट बचचत बच्चत बचत् सेविंग सेविंग्स जमा', { t: 'field', f: 'savings' });
 add('kisht kist kisth kisti kishti kishte kiste installment instalment emi किश्त किस्त किस्ती किश्ती किस्तें किश्तें किस्ते किश्ते इंस्टॉलमेंट इंस्टालमेंट ईएमआई', { t: 'field', f: 'repayment' });
-add('jurmana jurmaana jurmane fine dand penalty जुर्माना जुर्माने फाइन दंड दण्ड पेनल्टी', { t: 'field', f: 'fine' });
+add('jurmana jurmaana jurmane jurmaane jurmna fine dand penalty जुर्माना जुर्माने जुरमाना जुरमाने जुर्मना दंड दण्ड फाइन पेनल्टी', { t: 'field', f: 'fine' });
 add('loan lon karz karza karj karja udhaar udhar rin लोन कर्ज कर्जा उधार ऋण', { t: 'loan' });
 
 // ---- intent words ---------------------------------------------------------
@@ -91,7 +92,7 @@ word('dobara dubara phir fir phirse firse repeat दोबारा दुबा
 word('ji जी', 'ji');
 word('sahi sahih correct right सही करेक्ट', 'sahi');
 word('theek thik ok okay ठीक ओके', 'theek');
-word('nahi nahin nhi nahee na naa no नहीं नही ना नो', 'nahi');
+word('nahi nahin nhi nahee na naa no mat नहीं नही ना नो मत', 'nahi');
 word('galat ghalat galt wrong गलत', 'galat');
 word('aayi aai ayi aaya aaye आई आयी आया आए आये', 'aayi');
 word('kuch kuchh कुछ', 'kuch');
@@ -106,8 +107,18 @@ word('badlo badal badalna badlna change बदलो बदल बदलना �
 word('naya nayi new नया नई नयी न्यू', 'naya');
 word('diya diye dena chahiye chaahiye liya lena mila दिया दिये देना चाहिए लिया लेना मिला', 'give');
 // Words that carry no meaning for us.
-add('rupaye rupay rupee rupees rupaya rupiya ka ki ke hai hain mera meri aaj aur and karo kar ko mein me se entry meeting baithak ' +
-    'रुपये रुपए रुपया रूपये का की के है हैं मेरा मेरी आज और करो को में से एंट्री इंट्री मीटिंग बैठक', { t: 'skip' });
+add('rupaye rupay rupee rupees rupaya rupiya rupe rupiye ka ki ke hai hain mera meri aaj aur and karo kar ko mein me se entry meeting baithak ' +
+    'रुपये रुपए रुपया रूपये रूपए रुपे रुपिये रूपे का की के है हैं मेरा मेरी आज और करो को में से एंट्री इंट्री मीटिंग बैठक', { t: 'skip' });
+// Fillers people add around a yes ("haan didi, aapne sahi bola"). They carry no
+// meaning, and listing them lets a clear yes stay a yes (see `clearYes` below).
+// "ही"/"hi" is deliberately absent: Whisper turned a fake microphone's noise
+// into "haa hee", and that must not become a yes.
+add('didi behen bahan behenji bahanji bhabhi bhaiya madam ekdum aapne apne maine bola kaha wahi yahi ye yah yeh to toh ho gaya gayi ' +
+    'likho likh likha likhiye lo ab sab pura poora achha acha accha chalo bataya suna dijiye kijiye lijiye darj save barabar badhiya ' +
+    'hmm hm h he dhanyavad dhanyawad shukriya karna karein kare kariye ' +
+    'कर करें करे करना करिए दीजिये लीजिये कीजिये ' +
+    'दीदी बहन बहनजी भाभी भैया मैडम एकदम आपने अपने मैंने बोला कहा वही यही ये यह तो हो गया गई लिखो लिख लिखा लिखिए लो अब सब पूरा ' +
+    'अच्छा चलो बताया सुना दीजिए कीजिए लीजिए दर्ज सेव बराबर बढ़िया हम्म धन्यवाद शुक्रिया', { t: 'skip' });
 
 // ---- tokenising -----------------------------------------------------------
 function tokenize(text: string): string[] {
@@ -207,6 +218,7 @@ function parse(text: string, roster?: Roster): ParseResult {
     text: String(text || ''), intent: 'unknown', memberId,
     fields: {}, missing: [], unassigned: [], conflicts: [],
     loanUnclear: undefined, pureAmount: false, badAmount, words, source: 'rules',
+    clear: items.every((i) => i.t !== 'other' && i.t !== 'amt'),
   };
 
   // A balance question never carries money, whatever else it contains.
@@ -262,9 +274,22 @@ function parse(text: string, roster?: Roster): ParseResult {
   else if (result.unassigned.length && !badAmount) result.intent = 'amount';
   else if (has('dobara')) result.intent = 'repeat';
   else if (has('nahi') || has('galat')) result.intent = 'no';
-  else if (has('haan') || has('sahi') || has('theek') || has('ji')) result.intent = 'yes';
+  else if (clearYes(items)) result.intent = 'yes';
   else if (memberId) result.intent = 'name';
   return result;
+}
+
+// A yes saves an entry, so it must be unmistakable: a yes word, and nothing the
+// rules do not recognise. "haa hee" (Whisper hearing noise) is not a yes; it
+// goes back as "unknown" and the question is asked again.
+const YES_WORDS = new Set(['haan', 'sahi', 'theek', 'ji']);
+function clearYes(items: Token[]): boolean {
+  let yes = false;
+  for (const it of items) {
+    if (it.t === 'word' && YES_WORDS.has(it.w)) yes = true;
+    else if (it.t !== 'name') return false;
+  }
+  return yes;
 }
 
 // ---- number to spoken Hindi ----------------------------------------------

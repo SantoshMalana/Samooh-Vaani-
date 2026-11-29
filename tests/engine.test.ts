@@ -53,7 +53,7 @@ const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
 test('1. happy path: five members, cash matches, meeting closes', async () => {
-  const { s, io } = await runMeeting(HAPPY.concat(['do hazaar ek sau', 'meeting khatam karo']));
+  const { s, io } = await runMeeting(HAPPY.concat(['do hazaar ek sau', 'meeting khatam karo', 'haan']));
   assert.strictEqual(s.status, 'summary');
   assert.strictEqual(Object.keys(s.entries).length, 5);
   assert.deepStrictEqual([s.entries.sunita.savings, s.entries.sunita.repayment], [100, 500]);
@@ -135,7 +135,7 @@ test('5. two failures open the touch controls; a success closes them', async () 
 });
 
 test('6. a shortage with a confirmed reason stays a shortage', async () => {
-  const { s, io } = await runMeeting(HAPPY.concat(['unnis sau', 'chai aur nashte mein kharch hue', 'haan', 'meeting khatam karo']));
+  const { s, io } = await runMeeting(HAPPY.concat(['unnis sau', 'chai aur nashte mein kharch hue', 'haan', 'meeting khatam karo', 'haan']));
   assert.strictEqual(s.status, 'summary');
   assert.strictEqual(s.cash.status, 'short');
   assert.strictEqual(s.cash.difference, -200);
@@ -145,7 +145,7 @@ test('6. a shortage with a confirmed reason stays a shortage', async () => {
 });
 
 test('6b. a surplus is announced as more, and a recount can clear it', async () => {
-  const { s, io } = await runMeeting(HAPPY.concat(['do hazaar teen sau', 'do hazaar ek sau', 'meeting khatam karo']));
+  const { s, io } = await runMeeting(HAPPY.concat(['do hazaar teen sau', 'do hazaar ek sau', 'meeting khatam karo', 'haan']));
   assert.ok(io.said('200 रुपये ज़्यादा हैं।'));
   assert.strictEqual(s.cash.status, 'match');
   assert.strictEqual(s.status, 'summary');
@@ -160,7 +160,7 @@ test('6c. a mismatch cannot be closed by a command; it needs a reason', async ()
 
 test('7. a shortage fixed by reopening an entry recalculates the cash check', async () => {
   const { s, io } = await runMeeting(HAPPY.concat(['do hazaar', 'Sunita ki entry badlo',
-    'bachat sau, kisht chaar sau', 'haan', 'do hazaar', 'meeting khatam karo']));
+    'bachat sau, kisht chaar sau', 'haan', 'do hazaar', 'meeting khatam karo', 'haan']));
   assert.strictEqual(s.status, 'summary');
   assert.strictEqual(s.entries.sunita.repayment, 400);
   assert.strictEqual(s.cash.expected, 2000);
@@ -234,6 +234,91 @@ test('15. the first words must start the meeting', async () => {
   const { s, io } = await runMeeting(['bachat sau', 'meeting shuru karo', 'bachat sau', 'haan']);
   assert.ok(io.said('बोलिए: मीटिंग शुरू करो।'));
   assert.strictEqual(s.entries.sunita.savings, 100);
+});
+
+// ---- a yes must be clear, and must come from the rules ---------------------------
+// A stand-in language model: it reads every sentence it is given as "yes".
+const yesModel = async (text) => ({ text, intent: 'yes', memberId: null, fields: {}, missing: [], unassigned: [], conflicts: [],
+  pureAmount: false, badAmount: false, words: new Set(['haan']), source: 'ai' });
+async function runWithModel(script, understand) {
+  const io = new FakeIO(script), store = new FakeStore();
+  let clock = Date.parse('2026-11-30T10:00:00Z');
+  const engine = new Meeting({ io, store, understand, now: () => (clock += 1000) });
+  io.engine = engine;
+  await engine.begin();
+  return { io, store, engine, s: engine.s };
+}
+
+test('16. noise heard as "haa hee" does not confirm an entry', async () => {
+  const { s, io } = await runMeeting(['meeting shuru karo', 'bachat sau, kisht paanch sau', 'haa hee', 'पीड़ पीड़']);
+  assert.strictEqual(s.entries.sunita, undefined);
+  assert.strictEqual(s.draft.repayment, 500); // still waiting for a real yes
+  assert.ok(io.spoken.filter((x) => x.includes('सुनीता: बचत 100, किस्त 500')).length >= 3); // read back each time
+});
+
+test('17. a yes guessed by the language model never saves', async () => {
+  const { s, io } = await runWithModel(['meeting shuru karo', 'bachat sau, kisht paanch sau', 'haa hee', 'haan'], yesModel);
+  assert.ok(io.said('साफ़ बोलिए: हाँ या नहीं।'));
+  assert.strictEqual(s.entries.sunita.repayment, 500); // saved only after the clear "haan"
+  assert.strictEqual(io.spoken.filter((x) => x === 'दर्ज हो गया।').length, 1);
+});
+
+test('18. a yes guessed by the model does not confirm a cash reason', async () => {
+  const { s } = await runWithModel(HAPPY.concat(['unnis sau', 'chai mein kharch hue', 'umm theek lagta', 'chai mein kharch hue', 'haan']), yesModel);
+  assert.strictEqual(s.stage, 'closing');
+  assert.strictEqual(s.cash.reason, 'chai mein kharch hue');
+});
+
+test('19. closing needs a spoken yes; "nahi" keeps the meeting open', async () => {
+  const { s, io } = await runMeeting(HAPPY.concat(['do hazaar ek sau', 'meeting khatam karo', 'nahi']));
+  assert.ok(io.said('मीटिंग बंद होने के बाद कोई बदलाव नहीं होगा।'));
+  assert.strictEqual(s.status, 'meeting');
+  assert.strictEqual(s.stage, 'closing');
+  assert.strictEqual(s.closedAt, null);
+});
+
+test('20. "haan, khatam karo" closes; "khatam mat karo" does not', async () => {
+  const a = await runMeeting(HAPPY.concat(['do hazaar ek sau', 'meeting khatam karo', 'haan, khatam karo']));
+  assert.strictEqual(a.s.status, 'summary');
+  const b = await runMeeting(HAPPY.concat(['do hazaar ek sau', 'meeting khatam karo', 'khatam mat karo']));
+  assert.strictEqual(b.s.status, 'meeting');
+});
+
+test('21. a reopen request at the closing question reopens the entry', async () => {
+  const { s } = await runMeeting(HAPPY.concat(['do hazaar ek sau', 'meeting khatam karo', 'Sunita ki entry badlo', 'bachat sau, kisht chaar sau', 'haan']));
+  assert.strictEqual(s.status, 'meeting');
+  assert.strictEqual(s.entries.sunita.repayment, 400);
+  assert.strictEqual(s.stage, 'cash'); // the cash is counted again after a change
+});
+
+test('23. a closing reply with other words in it does not lock the meeting', async () => {
+  const { s, io } = await runMeeting(HAPPY.concat(['do hazaar ek sau', 'meeting khatam karo', 'ruko, band karne se pehle Sunita ka dekh lo']));
+  assert.strictEqual(s.status, 'meeting');
+  assert.ok(io.spoken.filter((x) => x.includes('मीटिंग खत्म करने के लिए बोलिए')).length >= 2); // asked again
+});
+
+test('24. guessed yeses count as failures, so the touch buttons open', async () => {
+  const { s, io } = await runWithModel(['meeting shuru karo', 'bachat sau', 'haa hee', 'haa hee'], yesModel);
+  assert.strictEqual(io.fallbackSeen, true);
+  assert.strictEqual(s.entries.sunita, undefined);
+});
+
+test('25. an unclear reply to a readback asks for haan or nahi, not "could not hear"', async () => {
+  const { s, io } = await runMeeting(['meeting shuru karo', 'bachat sau', 'पीड़ पीड़', 'हाँ जी, सही लिखा है']);
+  assert.ok(io.said('साफ़ बोलिए: हाँ या नहीं।'));
+  assert.ok(!io.said('आवाज़ नहीं आई'));
+  assert.strictEqual(s.entries.sunita.savings, 100);
+});
+
+test('26. unclear confirmations of a cash reason add up to the touch buttons', async () => {
+  const { s, io } = await runMeeting(HAPPY.concat(['unnis sau', 'chai mein kharch hue', 'पीड़ पीड़', 'chai mein kharch hue', 'पीड़ पीड़']));
+  assert.strictEqual(io.fallbackSeen, true);
+  assert.strictEqual(s.cash.reason, '');
+});
+
+test('22. Whisper spellings: "बचट 100 रुपे" is savings', async () => {
+  const { s } = await runMeeting(['meeting shuru karo', 'बचट 100 रुपे, किस्त 500 रुपे', 'हाँ जी']);
+  assert.deepStrictEqual([s.entries.sunita.savings, s.entries.sunita.repayment], [100, 500]);
 });
 
 (async () => {

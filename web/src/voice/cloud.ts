@@ -79,7 +79,8 @@ async function recordUtterance(register: (stop: () => void) => void, onLevel?: (
       // The first quarter second measures the room, so a noisy meeting raises the bar.
       if (elapsed < 250) { floor = (floor * floorFrames + rms) / (floorFrames + 1); floorFrames += 1; return; }
       const threshold = Math.max(0.02, floor * 2.5);
-      if (rms > threshold) { loud += 1; if (loud >= 2) { spoke = true; lastVoice = now; } } else loud = 0;
+      // 150 ms of steady sound counts as speech; a click or a knock does not.
+      if (rms > threshold) { loud += 1; if (loud >= 3) { spoke = true; lastVoice = now; } } else loud = 0;
       if (spoke && now - lastVoice > SILENCE_AFTER_SPEECH_MS) stop(true);
       else if (!spoke && elapsed > GIVE_UP_MS) stop(false);
       else if (elapsed > MAX_CLIP_MS) stop(spoke);
@@ -105,17 +106,33 @@ export async function cloudListen(register: (stop: () => void) => void, onLevel?
 }
 
 // Spoken lines repeat a lot ("Darj ho gaya"), so audio is kept for the session.
-const clips = new Map<string, string>();
+// The map holds promises, so a sentence that is already being fetched is not
+// fetched twice, and a failed fetch is forgotten so the next try starts fresh.
+const clips = new Map<string, Promise<string>>();
 
-/** Speak one line with the cloud voice. Throws when the cloud path is unusable. */
-export async function cloudSpeak(text: string, volume: number, register: (stop: () => void) => void): Promise<void> {
+/**
+ * Start fetching the audio for one sentence and return its URL when ready.
+ * A readback is several sentences; fetching them all at once removes the
+ * pause between sentences that a fetch-then-play loop leaves.
+ */
+export function speechUrl(text: string): Promise<string> {
   let url = clips.get(text);
   if (!url) {
-    const res = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(25000) });
-    if (!res.ok) throw new Error('tts ' + res.status);
-    url = URL.createObjectURL(await res.blob());
+    url = (async () => {
+      const res = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(25000) });
+      if (!res.ok) throw new Error('tts ' + res.status);
+      return URL.createObjectURL(await res.blob());
+    })();
     clips.set(text, url);
+    url.catch(() => { if (clips.get(text) === url) clips.delete(text); });
   }
+  return url;
+}
+
+/** Speak one line with the cloud voice. Throws when the cloud path is unusable. */
+export async function cloudSpeak(text: string, volume: number, register: (stop: () => void) => void, alive: () => boolean = () => true): Promise<void> {
+  const url = await speechUrl(text);
+  if (!alive()) return; // stopped while the audio was on its way
   await new Promise<void>((resolve, reject) => {
     const audio = new Audio(url);
     audio.volume = volume;
