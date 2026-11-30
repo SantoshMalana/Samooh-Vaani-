@@ -31,9 +31,6 @@ const MicIcon = () => (
     <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" strokeWidth="2" strokeLinecap="round" />
   </svg>
 );
-const PauseIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" className="icon"><rect x="6.5" y="5" width="4" height="14" rx="1.5" /><rect x="13.5" y="5" width="4" height="14" rx="1.5" /></svg>
-);
 const SpeakerIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="tiny"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" strokeWidth="1.8" strokeLinecap="round" /></svg>
 );
@@ -134,7 +131,7 @@ function MicButton({ view, onClick, label, big = false }: { view: View; onClick:
   return (
     <button className={'mic ' + (big ? 'big ' : '') + state} aria-label={label} onClick={onClick}
       style={listening ? { boxShadow: `0 0 0 ${8 + Math.round(view.level * 26)}px var(--listen-glow)` } : undefined}>
-      {view.running && !big ? <span className="swap"><MicIcon /><PauseIcon /></span> : <MicIcon />}
+<MicIcon />
     </button>
   );
 }
@@ -196,8 +193,11 @@ function MeetingScreen({ view, actions }: { view: View; actions: Actions }) {
 
       <p className="label">{label}</p>
       <h2>{title}</h2>
-      <MicButton view={view} onClick={actions.toggleMic} label="रोकें या चलाएँ" />
+      {/* Tapping the mic only ever starts or resumes. People tap it to talk, and
+          that must never pause the meeting by accident; pausing has its own button. */}
+      <MicButton view={view} onClick={() => { if (paused) actions.go(); }} label={paused ? 'मीटिंग जारी रखें' : 'माइक चालू है, बोलिए'} />
       <p className={'phase ' + (paused ? 'paused' : view.phase)}>{paused ? 'रुकी हुई है · माइक दबाकर जारी रखें' : PHASE[view.phase] || ''}</p>
+      {!paused && <button className="link pause" onClick={actions.stop}>⏸ मीटिंग रोकें</button>}
 
       <div className="talk" aria-live="polite">
         {view.line && <p className="bubble app"><span className="who"><SpeakerIcon /> ऐप</span>{view.line}</p>}

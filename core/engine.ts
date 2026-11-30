@@ -65,6 +65,8 @@ class Meeting {
   halted = false;
   fails = 0;
   problem = 'notHeard';
+  /** Whether the last turn heard any words at all (it may still not have understood them). */
+  heardWords = false;
   cashAsked = false;
   runPromise: Promise<void> | null = null;
 
@@ -116,6 +118,9 @@ class Meeting {
   async say(phrase: Phrase, options?: SpeakOptions) { await this.io.speak(phrase, options || {}); this.check(); }
   async listen(context: string): Promise<ListenResult> { const r = await this.io.listen(context); this.check(); return r; }
   problemPhrase(): Phrase {
+    // Words were heard but made no entry ("main Rekha baat kar rahi hoon"):
+    // saying "I could not hear you" would be wrong and confusing.
+    if (this.problem === 'notHeard' && this.heardWords) return T.notUnderstood();
     return ({ notHeard: T.notHeard(), again: T.again(), tooBig: T.tooBig(), cashFirst: T.cashFirst(), yesOrNo: T.yesOrNo() } as Record<string, Phrase>)[this.problem] || T.notHeard();
   }
   // A yes that saves or locks something must come from the rules: a clear
@@ -170,6 +175,7 @@ class Meeting {
     for (;;) {
       if (prompt) await this.say(prompt);
       const r = await this.listen(context);
+      this.heardWords = r.ok !== false && r.alternatives.some((t) => String(t || '').trim() !== '');
       if (r.ok === false) { this.fail(); return { intent: 'fail', error: r.error, text: '', memberId: null, fields: {}, missing: [], unassigned: [], conflicts: [], pureAmount: false, badAmount: false, words: new Set<string>() }; }
       const p = await this.pick(r, context);
       this.io.heard(p.text, p.source);

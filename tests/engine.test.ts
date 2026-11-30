@@ -316,6 +316,18 @@ test('26. unclear confirmations of a cash reason add up to the touch buttons', a
   assert.strictEqual(s.cash.reason, '');
 });
 
+test('27. words heard but no entry in them: "samajh nahi aaya", never "aawaz nahi aayi"', async () => {
+  const { s, io } = await runMeeting(['meeting shuru karo', 'मैं रेखा बात कर रहा हूं आवाज आ रही है मेरा', 'bachat sau', 'haan']);
+  assert.ok(io.said('समझ नहीं आया। ऐसे बोलिए: बचत सौ, किस्त पाँच सौ।'));
+  assert.ok(!io.said('आवाज़ नहीं आई'));
+  assert.strictEqual(s.entries.sunita.savings, 100);
+});
+
+test('28. real silence still says "aawaz nahi aayi"', async () => {
+  const { io } = await runMeeting(['meeting shuru karo', null, 'bachat sau', 'haan']);
+  assert.ok(io.said('आवाज़ नहीं आई, फ़ोन पास लाकर फिर से बोलिए।'));
+});
+
 test('22. Whisper spellings: "बचट 100 रुपे" is savings', async () => {
   const { s } = await runMeeting(['meeting shuru karo', 'बचट 100 रुपे, किस्त 500 रुपे', 'हाँ जी']);
   assert.deepStrictEqual([s.entries.sunita.savings, s.entries.sunita.repayment], [100, 500]);
