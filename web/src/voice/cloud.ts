@@ -6,6 +6,7 @@
  */
 import type { ListenResult } from '../../../core/types';
 import { Hard } from './browser';
+import { createDetector, VAD } from './vad';
 
 let stream: MediaStream | null = null;
 let audioCtx: AudioContext | null = null;
@@ -34,9 +35,6 @@ const pickMime = () => ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'au
 
 export const cloudRecordingSupported = () => typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 
-const SILENCE_AFTER_SPEECH_MS = 900;
-const GIVE_UP_MS = 6500;
-const MAX_CLIP_MS = 12000;
 
 /** Record until the speaker stops. Resolves null when nobody spoke. */
 async function recordUtterance(register: (stop: () => void) => void, onLevel?: (level: number) => void): Promise<Blob | null> {
@@ -57,7 +55,8 @@ async function recordUtterance(register: (stop: () => void) => void, onLevel?: (
 
   return new Promise((resolve) => {
     const startedAt = performance.now();
-    let spoke = false, lastVoice = 0, loud = 0, floor = 0.01, floorFrames = 0, aborted = false;
+    const detector = createDetector();
+    let aborted = false;
     const stop = (keep: boolean) => {
       clearInterval(tick);
       recorder.onstop = () => {
@@ -75,16 +74,9 @@ async function recordUtterance(register: (stop: () => void) => void, onLevel?: (
       for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
       const rms = Math.sqrt(sum / samples.length);
       onLevel?.(Math.min(1, rms * 8));
-      const now = performance.now(), elapsed = now - startedAt;
-      // The first quarter second measures the room, so a noisy meeting raises the bar.
-      if (elapsed < 250) { floor = (floor * floorFrames + rms) / (floorFrames + 1); floorFrames += 1; return; }
-      const threshold = Math.max(0.02, floor * 2.5);
-      // 150 ms of steady sound counts as speech; a click or a knock does not.
-      if (rms > threshold) { loud += 1; if (loud >= 3) { spoke = true; lastVoice = now; } } else loud = 0;
-      if (spoke && now - lastVoice > SILENCE_AFTER_SPEECH_MS) stop(true);
-      else if (!spoke && elapsed > GIVE_UP_MS) stop(false);
-      else if (elapsed > MAX_CLIP_MS) stop(spoke);
-    }, 50);
+      const decision = detector.push(rms, performance.now() - startedAt);
+      if (decision !== 'listen') stop(decision === 'keep');
+    }, VAD.frameMs);
     recorder.start();
   });
 }

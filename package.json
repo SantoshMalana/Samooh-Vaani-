@@ -10,7 +10,7 @@
     "build": "vite build && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/parser.test.ts && tsx tests/ledger.test.ts && tsx tests/engine.test.ts && tsx tests/understand.test.ts && tsx tests/transcript.test.ts && tsx tests/voice.test.ts && tsx tests/keys.test.ts && tsx tests/llm.test.ts",
+    "test": "tsx tests/parser.test.ts && tsx tests/ledger.test.ts && tsx tests/engine.test.ts && tsx tests/understand.test.ts && tsx tests/transcript.test.ts && tsx tests/voice.test.ts && tsx tests/vad.test.ts && tsx tests/keys.test.ts && tsx tests/llm.test.ts",
     "check:keys": "tsx scripts/check-keys.ts"
   },
   "license": "MIT",

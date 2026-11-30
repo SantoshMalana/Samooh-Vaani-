@@ -99,7 +99,7 @@ Safety rules built into the engine:
 
 ```bash
 npm install
-npm test          # 224 checks: parser, ledger, scripted meetings, AI tool-call checks, transcript cleaning, typed-answer timing, key rotation
+npm test          # 233 checks: parser, ledger, scripted meetings, AI tool-call checks, transcript cleaning, typed-answer timing, end-of-speech detection, key rotation
 npm run check:keys   # optional: tests the keys in .env against the real services
 npm run typecheck
 npm run dev:server   # API on port 3000
